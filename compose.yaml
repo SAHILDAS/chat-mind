@@ -1,0 +1,45 @@
+services:
+  database:
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    environment:
+      POSTGRES_DB: chatmind
+      POSTGRES_USER: chatmind
+      POSTGRES_PASSWORD: ${CHATMIND_DB_PASSWORD:-chatmind-local-dev}
+    volumes:
+      - chatmind-data:/var/lib/postgresql/data
+      - ./scripts/init-vector.sql:/docker-entrypoint-initdb.d/10-vector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U chatmind -d chatmind"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    environment:
+      CHATMIND_DB_HOST: database
+      CHATMIND_DB_PASSWORD: ${CHATMIND_DB_PASSWORD:-chatmind-local-dev}
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${CHATMIND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  chatmind-data:
